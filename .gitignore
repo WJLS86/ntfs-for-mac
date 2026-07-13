@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+outputs/
+work/
+
+*.xcuserstate
+xcuserdata/
+DerivedData/
+
+Resources/Installers/*.dmg
+Resources/Installers/*.pkg

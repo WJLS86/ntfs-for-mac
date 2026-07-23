@@ -1,5 +1,73 @@
 import SwiftUI
 
+struct OperationFeedbackBanner: View {
+    let feedback: OperationFeedback
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Group {
+                if feedback.showsProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 17, weight: .semibold))
+                }
+            }
+            .foregroundStyle(color)
+            .frame(width: 22, height: 22)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(feedback.title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.textPrimary)
+                Text(feedback.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer()
+
+            if !feedback.showsProgress {
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.textTertiary)
+                .help("关闭状态提示")
+                .accessibilityLabel("关闭状态提示")
+            }
+        }
+        .padding(14)
+        .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(color.opacity(0.24), lineWidth: 0.5)
+        )
+    }
+
+    private var color: Color {
+        switch feedback.kind {
+        case .progress: Theme.accent
+        case .success: Theme.success
+        case .warning: Theme.warning
+        case .error: Theme.danger
+        }
+    }
+
+    private var symbol: String {
+        switch feedback.kind {
+        case .progress: "arrow.triangle.2.circlepath"
+        case .success: "checkmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .error: "xmark.octagon.fill"
+        }
+    }
+}
+
 struct SafetyBanner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -10,7 +78,7 @@ struct SafetyBanner: View {
                 Text("写入前请确认已备份")
                     .font(.headline)
                     .foregroundStyle(Theme.warning)
-                Text("读写挂载会请求管理员授权，并通过当前 NTFS 后端接管目标卷。异常断电、强制拔盘或终止挂载进程都可能损坏分区。")
+                Text("应用会先执行只读健康检查，再请求管理员授权。异常断电、强制拔盘或终止挂载进程仍可能损坏分区。")
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -18,6 +86,48 @@ struct SafetyBanner: View {
         }
         .padding(16)
         .thinGlassCard(cornerRadius: 8)
+    }
+}
+
+struct HealthSummaryPanel: View {
+    let report: VolumeHealthReport
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.title2)
+                .foregroundStyle(color)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text(report.title)
+                        .font(.headline)
+                        .foregroundStyle(Theme.textPrimary)
+                    StatusPill(text: report.tool, color: color)
+                }
+                Text(report.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Spacer()
+        }
+        .padding(16)
+        .thinGlassCard(cornerRadius: 8)
+    }
+
+    private var color: Color {
+        switch report.state {
+        case .safe: Theme.success
+        case .warning: Theme.warning
+        case .blocked: Theme.danger
+        }
+    }
+
+    private var symbol: String {
+        switch report.state {
+        case .safe: "checkmark.shield.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .blocked: "xmark.shield.fill"
+        }
     }
 }
 

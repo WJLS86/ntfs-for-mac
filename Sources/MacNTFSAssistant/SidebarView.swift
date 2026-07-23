@@ -6,26 +6,46 @@ struct SidebarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             appHeader
+            navigation
             dependencyCard
-            volumeSection
+            if model.selectedSection == .volumes {
+                volumeSection
+            }
             Spacer(minLength: 0)
         }
         .padding(20)
-        .frame(width: 320)
+        .frame(width: 280)
         .background(Theme.sidebar)
+    }
+
+    private var navigation: some View {
+        VStack(spacing: 6) {
+            SidebarDestination(
+                title: "卷管理",
+                icon: "externaldrive",
+                isSelected: model.selectedSection == .volumes,
+                action: { model.selectSection(.volumes) }
+            )
+            SidebarDestination(
+                title: "设置",
+                icon: "gearshape",
+                isSelected: model.selectedSection == .settings,
+                action: { model.selectSection(.settings) }
+            )
+            SidebarDestination(
+                title: "诊断中心",
+                icon: "stethoscope",
+                isSelected: model.selectedSection == .diagnostics,
+                action: { model.selectSection(.diagnostics) }
+            )
+        }
     }
 
     private var appHeader: some View {
         HStack(spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Theme.accent, Theme.accentDeep],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+                    .fill(Theme.accentDeep)
                     .overlay(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .stroke(Theme.accentGlow.opacity(0.4), lineWidth: 1)
@@ -38,7 +58,7 @@ struct SidebarView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Mac NTFS")
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.title2.bold())
                     .foregroundStyle(Theme.textPrimary)
                 Text("读写管理器")
                     .font(.subheadline)
@@ -69,17 +89,11 @@ struct SidebarView: View {
                 value: model.autoDetectionLabel,
                 isReady: model.autoDetectionActive
             )
-
-            Toggle(
-                "测试开源后端",
-                isOn: Binding(
-                    get: { model.testsOpenBackend },
-                    set: { enabled in model.setOpenBackendTesting(enabled) }
-                )
+            DependencyLine(
+                title: "安全检查",
+                value: model.dependencies.hasSecurityWarnings ? "需关注" : "正常",
+                isReady: !model.dependencies.hasSecurityWarnings
             )
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.textSecondary)
-            .toggleStyle(.switch)
 
             if !model.dependencies.usesSystemDriver {
                 DependencyLine(
@@ -134,12 +148,18 @@ struct SidebarView: View {
                         EmptyVolumeView()
                     } else {
                         ForEach(model.volumes) { volume in
-                            VolumeRow(
-                                volume: volume,
-                                isSelected: volume.id == model.selectedVolumeID
+                            Button { model.select(volume) } label: {
+                                VolumeRow(
+                                    volume: volume,
+                                    isSelected: volume.id == model.selectedVolumeID
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(volume.displayName)
+                            .accessibilityValue(volumeAccessibilityValue(volume))
+                            .accessibilityAddTraits(
+                                volume.id == model.selectedVolumeID ? .isSelected : []
                             )
-                            .contentShape(Rectangle())
-                            .onTapGesture { model.select(volume) }
                         }
                     }
                 }
@@ -151,6 +171,44 @@ struct SidebarView: View {
         model.dependencies.macFUSEVersion
             ?? (model.dependencies.macFUSEInstalled ? "已安装" : "未检测到")
     }
+
+    private func volumeAccessibilityValue(_ volume: NTFSVolume) -> String {
+        let selection = volume.id == model.selectedVolumeID ? "已选择" : "未选择"
+        let mount = volume.isMounted ? "已挂载" : "未挂载"
+        return "\(selection)，\(mount)，\(volume.formattedSize)"
+    }
+}
+
+private struct SidebarDestination: View {
+    let title: String
+    let icon: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 22)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+            }
+            .foregroundStyle(isSelected ? Theme.accentDeep : Theme.textSecondary)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isSelected ? Theme.accent.opacity(0.14) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .accessibilityValue(isSelected ? "已选择" : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
 }
 
 private struct VolumeRow: View {
@@ -161,16 +219,16 @@ private struct VolumeRow: View {
         HStack(spacing: 12) {
             Image(systemName: volume.isMounted ? "externaldrive.fill" : "externaldrive")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(isSelected ? .white : Theme.accent)
+                .foregroundStyle(Theme.accent)
                 .frame(width: 28)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(volume.displayName)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Text("\(volume.deviceIdentifier) · \(volume.formattedSize)")
                     .font(.caption)
-                    .foregroundStyle(isSelected ? .white.opacity(0.75) : Theme.textSecondary)
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
             Spacer()
@@ -178,18 +236,18 @@ private struct VolumeRow: View {
                 Circle().fill(Theme.success).frame(width: 7, height: 7)
             }
         }
-        .foregroundStyle(isSelected ? .white : Theme.textPrimary)
+        .foregroundStyle(Theme.textPrimary)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(isSelected
-                    ? AnyShapeStyle(Theme.accentDeep)
+                    ? AnyShapeStyle(Theme.accent.opacity(0.14))
                     : AnyShapeStyle(Theme.glassNeutral))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? Theme.accentGlow.opacity(0.5) : Theme.glassBorder, lineWidth: 0.5)
+                .stroke(isSelected ? Theme.accent.opacity(0.45) : Theme.glassBorder, lineWidth: 0.5)
         )
     }
 }

@@ -8,6 +8,7 @@ struct MacNTFSAssistantApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(appDelegate.model)
+                .environmentObject(appDelegate.model.settings)
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
                     // Closing the window hides it instead of quitting so the
                     // menu bar extra keeps running.

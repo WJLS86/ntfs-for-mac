@@ -5,9 +5,14 @@ protocol DiskServicing: Sendable {
 }
 
 protocol MountServicing: Sendable {
-    func inspectDependencies(ignoreSystemDrivers: Bool) -> DependencyStatus
+    func inspectDependencies(ignoreSystemDrivers: Bool) async -> DependencyStatus
+    func checkHealth(_ volume: NTFSVolume, dependencies: DependencyStatus) async -> VolumeHealthReport
     func mountReadOnly(_ volume: NTFSVolume) async throws
-    func mountReadWrite(_ volume: NTFSVolume, dependencies: DependencyStatus) async throws
+    func mountReadWrite(
+        _ volume: NTFSVolume,
+        dependencies: DependencyStatus,
+        profile: NTFS3GMountProfile
+    ) async throws
     func unmount(_ volume: NTFSVolume) async throws
     func eject(_ volume: NTFSVolume) async throws
     func installHint(dependencies: DependencyStatus) -> String
@@ -15,6 +20,12 @@ protocol MountServicing: Sendable {
 
 protocol InstallerServicing {
     var bundledMacFUSEInstallerURL: URL? { get }
+}
+
+@MainActor
+protocol LoginItemManaging: AnyObject {
+    var state: LoginItemState { get }
+    func setEnabled(_ enabled: Bool) throws
 }
 
 protocol CommandRunning: Sendable {

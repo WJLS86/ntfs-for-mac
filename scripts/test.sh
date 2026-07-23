@@ -14,9 +14,12 @@ swiftc \
   -sdk "$SDK_PATH" \
   -module-cache-path "$ROOT_DIR/.build/module-cache" \
   "$ROOT_DIR/Sources/MacNTFSAssistant/Models.swift" \
+  "$ROOT_DIR/Sources/MacNTFSAssistant/SafetyModels.swift" \
   "$ROOT_DIR/Sources/MacNTFSAssistant/ServiceProtocols.swift" \
   "$ROOT_DIR/Sources/MacNTFSAssistant/MountPointResolver.swift" \
   "$ROOT_DIR/Sources/MacNTFSAssistant/NTFS3GCommandBuilder.swift" \
+  "$ROOT_DIR/Sources/MacNTFSAssistant/VolumeHealthInterpreter.swift" \
+  "$ROOT_DIR/Sources/MacNTFSAssistant/DiagnosticReportBuilder.swift" \
   "$ROOT_DIR/Sources/MacNTFSAssistant/Shell.swift" \
   "$ROOT_DIR/Tests/main.swift" \
   -o "$BUILD_DIR/MacNTFSTests"

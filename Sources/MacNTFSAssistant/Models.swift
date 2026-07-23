@@ -6,10 +6,12 @@ struct NTFSVolume: Identifiable, Hashable, Sendable {
     let parentDisk: String
     let volumeName: String
     let fileSystem: String
+    let volumeUUID: String?
     let mountPoint: String?
     let size: Int64
     let isInternal: Bool
     let isReadOnly: Bool
+    let isMediaReadOnly: Bool
 
     var displayName: String {
         let trimmed = volumeName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -69,9 +71,14 @@ struct DependencyStatus: Equatable, Sendable {
     let macFUSEVersion: String?
     let macFUSESupportsFSKit: Bool
     let ntfs3gPath: String?
+    let ntfs3gVersion: String?
+    let ntfsfixPath: String?
     let brewPath: String?
     let systemDriverName: String?
     let systemDriverPath: String?
+    let systemDriverVersion: String?
+    let systemDriverCheckPath: String?
+    let systemDriverCheckArguments: [String]
     let ignoresSystemDrivers: Bool
 
     static let unavailable = DependencyStatus(
@@ -80,9 +87,14 @@ struct DependencyStatus: Equatable, Sendable {
         macFUSEVersion: nil,
         macFUSESupportsFSKit: false,
         ntfs3gPath: nil,
+        ntfs3gVersion: nil,
+        ntfsfixPath: nil,
         brewPath: nil,
         systemDriverName: nil,
         systemDriverPath: nil,
+        systemDriverVersion: nil,
+        systemDriverCheckPath: nil,
+        systemDriverCheckArguments: [],
         ignoresSystemDrivers: false
     )
 
@@ -96,6 +108,10 @@ struct DependencyStatus: Equatable, Sendable {
 
     var usesSystemDriver: Bool {
         systemDriverName != nil
+    }
+
+    var hasSecurityWarnings: Bool {
+        componentChecks.contains { $0.level == .attention || $0.level == .blocked }
     }
 
     var headline: String {
@@ -176,6 +192,85 @@ struct DependencyStatus: Equatable, Sendable {
         ]
     }
 
+    var componentChecks: [DependencyCheck] {
+        var checks: [DependencyCheck] = []
+
+        if let systemDriverName {
+            checks.append(DependencyCheck(
+                id: "system-driver",
+                title: systemDriverName,
+                version: systemDriverVersion,
+                level: .attention,
+                detail: systemDriverVersion == nil
+                    ? "驱动已检测到，但无法读取产品版本；请在驱动自己的设置面板中确认兼容性与更新。"
+                    : "已读取产品版本；升级 macOS 前仍需确认驱动厂商的兼容说明。"
+            ))
+        }
+
+        checks.append(macFUSECheck)
+        checks.append(ntfs3gCheck)
+        checks.append(DependencyCheck(
+            id: "ntfsfix",
+            title: "ntfsfix 健康检查",
+            version: nil,
+            level: ntfsfixPath != nil ? .ready : (ntfs3gPath == nil ? .unavailable : .attention),
+            detail: ntfsfixPath != nil
+                ? "可在开源后端写入前执行只读健康检查。"
+                : "未检测到 ntfsfix；开源后端写入前只能进行基础检查。"
+        ))
+        return checks
+    }
+
+    private var macFUSECheck: DependencyCheck {
+        guard macFUSEInstalled else {
+            return DependencyCheck(
+                id: "macfuse",
+                title: "macFUSE",
+                version: nil,
+                level: .unavailable,
+                detail: "未安装；仅在使用 ntfs-3g 开源后端时需要。"
+            )
+        }
+
+        let version = macFUSEVersion.flatMap(SemanticVersion.init)
+        let recommended = SemanticVersion("5.3.3")!
+        let currentEnough = version.map { $0 >= recommended } ?? false
+        return DependencyCheck(
+            id: "macfuse",
+            title: "macFUSE",
+            version: macFUSEVersion,
+            level: currentEnough ? .ready : .attention,
+            detail: currentEnough
+                ? "版本达到当前推荐基线 5.3.3。"
+                : "建议升级到 5.3.3 或更高版本，以获得较新的 FSKit 修复。"
+        )
+    }
+
+    private var ntfs3gCheck: DependencyCheck {
+        guard ntfs3gPath != nil else {
+            return DependencyCheck(
+                id: "ntfs-3g",
+                title: "ntfs-3g",
+                version: nil,
+                level: .unavailable,
+                detail: "未安装；商业 NTFS 驱动可不依赖此组件。"
+            )
+        }
+
+        let version = ntfs3gVersion.flatMap(SemanticVersion.init)
+        let recommended = SemanticVersion("2026.7.7")!
+        let currentEnough = version.map { $0 >= recommended } ?? false
+        return DependencyCheck(
+            id: "ntfs-3g",
+            title: "ntfs-3g",
+            version: ntfs3gVersion,
+            level: currentEnough ? .ready : .attention,
+            detail: currentEnough
+                ? "版本达到当前安全基线 2026.7.7。"
+                : "建议升级到 2026.7.7 或更高版本；旧版本缺少近期安全修复。"
+        )
+    }
+
     private var systemDriverDetail: String {
         if ignoresSystemDrivers {
             return "测试开源后端时已临时忽略系统级 NTFS 驱动。"
@@ -214,6 +309,7 @@ struct LogEntry: Identifiable, Sendable {
 }
 
 enum VolumeOperation: Equatable, Sendable {
+    case healthCheck
     case mountReadOnly
     case mountReadWrite
     case unmount

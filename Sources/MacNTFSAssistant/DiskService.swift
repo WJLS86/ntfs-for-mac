@@ -124,10 +124,12 @@ struct DiskService: DiskServicing {
             parentDisk: stringValue(info, "ParentWholeDisk") ?? identifier,
             volumeName: name,
             fileSystem: fileSystem,
+            volumeUUID: stringValue(info, "VolumeUUID"),
             mountPoint: mountPoint,
             size: int64Value(info, "TotalSize") ?? int64Value(info, "Size") ?? 0,
             isInternal: boolValue(info, "Internal") ?? false,
-            isReadOnly: (boolValue(info, "ReadOnlyVolume") ?? false) || (boolValue(info, "ReadOnlyMedia") ?? false)
+            isReadOnly: boolValue(info, "ReadOnlyVolume") ?? false,
+            isMediaReadOnly: boolValue(info, "ReadOnlyMedia") ?? false
         )
     }
 

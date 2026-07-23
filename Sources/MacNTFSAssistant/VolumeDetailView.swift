@@ -19,7 +19,16 @@ struct VolumeDetailView: View {
             VStack(alignment: .leading, spacing: 20) {
                 VolumeHero(volume: volume)
                 actionBar(for: volume)
+                if let feedback = model.operationFeedback, feedback.volumeID == volume.id {
+                    OperationFeedbackBanner(
+                        feedback: feedback,
+                        dismiss: model.dismissOperationFeedback
+                    )
+                }
                 SafetyBanner()
+                if let report = model.latestHealthReport, report.volumeID == volume.id {
+                    HealthSummaryPanel(report: report)
+                }
                 ReadWritePanel(
                     isReady: model.dependencies.canReadWrite,
                     backend: model.dependencies.preferredBackend,
@@ -45,44 +54,72 @@ struct VolumeDetailView: View {
     }
 
     private func actionBar(for volume: NTFSVolume) -> some View {
-        HStack(spacing: 12) {
-            Button(action: model.mountReadWrite) {
-                Label(
-                    model.isMountingReadWrite ? "正在挂载" : "读写挂载",
-                    systemImage: "lock.open.fill"
-                )
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                readWriteButton(for: volume)
+                readOnlyButton(for: volume)
+                unmountButton(for: volume)
+                Spacer()
+                ejectButton(for: volume)
             }
-            .buttonStyle(GlassPrimaryButtonStyle())
-            .disabled(
-                model.isPerformingVolumeOperation
-                    || model.isRefreshing
-                    || volume.isMounted
-                    || !model.dependencies.canReadWrite
-            )
 
-            Button(action: model.mountReadOnly) {
-                Label("只读挂载", systemImage: "eye")
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    readWriteButton(for: volume)
+                    readOnlyButton(for: volume)
+                }
+                HStack(spacing: 10) {
+                    unmountButton(for: volume)
+                    ejectButton(for: volume)
+                }
             }
-            .buttonStyle(GlassSecondaryButtonStyle())
-            .disabled(model.isPerformingVolumeOperation || model.isRefreshing || volume.isMounted)
-
-            Button(action: model.unmount) {
-                Label("卸载", systemImage: "eject")
-            }
-            .buttonStyle(GlassSecondaryButtonStyle())
-            .disabled(model.isPerformingVolumeOperation || model.isRefreshing || !volume.isMounted)
-
-            Spacer()
-
-            Button(action: model.eject) {
-                Label(
-                    model.isEjecting ? "正在推出" : "推出磁盘",
-                    systemImage: "externaldrive.badge.xmark"
-                )
-            }
-            .buttonStyle(GlassDangerButtonStyle())
-            .disabled(model.isPerformingVolumeOperation || model.isRefreshing || volume.isInternal)
         }
+    }
+
+    private func readWriteButton(for volume: NTFSVolume) -> some View {
+        Button(action: model.mountReadWrite) {
+            Label(
+                model.activeVolumeOperation == .healthCheck
+                    ? "正在检查"
+                    : (model.isMountingReadWrite ? "正在挂载" : "读写挂载"),
+                systemImage: "lock.open.fill"
+            )
+        }
+        .buttonStyle(GlassPrimaryButtonStyle())
+        .disabled(
+            model.isPerformingVolumeOperation
+                || model.isRefreshing
+                || volume.isMounted
+                || volume.isMediaReadOnly
+                || !model.dependencies.canReadWrite
+        )
+    }
+
+    private func readOnlyButton(for volume: NTFSVolume) -> some View {
+        Button(action: model.mountReadOnly) {
+            Label("只读挂载", systemImage: "eye")
+        }
+        .buttonStyle(GlassSecondaryButtonStyle())
+        .disabled(model.isPerformingVolumeOperation || model.isRefreshing || volume.isMounted)
+    }
+
+    private func unmountButton(for volume: NTFSVolume) -> some View {
+        Button(action: model.unmount) {
+            Label("卸载", systemImage: "eject")
+        }
+        .buttonStyle(GlassSecondaryButtonStyle())
+        .disabled(model.isPerformingVolumeOperation || model.isRefreshing || !volume.isMounted)
+    }
+
+    private func ejectButton(for volume: NTFSVolume) -> some View {
+        Button(action: model.eject) {
+            Label(
+                model.isEjecting ? "正在推出" : "推出磁盘",
+                systemImage: "externaldrive.badge.xmark"
+            )
+        }
+        .buttonStyle(GlassDangerButtonStyle())
+        .disabled(model.isPerformingVolumeOperation || model.isRefreshing || volume.isInternal)
     }
 
     private var emptyDetail: some View {
@@ -125,7 +162,7 @@ private struct VolumeHero: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text(volume.displayName)
-                    .font(.system(size: 32, weight: .bold))
+                    .font(.largeTitle.bold())
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

@@ -11,6 +11,7 @@ struct MenuBarView: View {
                 .font(.headline)
             Divider()
             Button("打开 Mac NTFS") {
+                model.selectSection(.volumes)
                 openMainWindow()
             }
         } else {
@@ -19,8 +20,19 @@ struct MenuBarView: View {
             }
             Divider()
             Button("打开 Mac NTFS") {
+                model.selectSection(.volumes)
                 openMainWindow()
             }
+        }
+
+        Divider()
+        Button("设置") {
+            model.selectSection(.settings)
+            openMainWindow()
+        }
+        Button("诊断中心") {
+            model.selectSection(.diagnostics)
+            openMainWindow()
         }
 
         Divider()
@@ -44,6 +56,7 @@ struct MenuBarView: View {
                 if model.dependencies.canReadWrite {
                     Button {
                         model.select(volume)
+                        openMainWindow()
                         model.mountReadWrite()
                     } label: {
                         Label("读写挂载", systemImage: "lock.open.fill")

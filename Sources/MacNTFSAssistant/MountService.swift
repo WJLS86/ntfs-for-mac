@@ -5,21 +5,33 @@ struct MountService: MountServicing {
     private let mountPointResolver: MountPointResolver
     private let dependencyInspector: DependencyInspector
     private let commandBuilder: NTFS3GCommandBuilder
+    private let healthInterpreter: VolumeHealthInterpreter
 
     init(
         commandRunner: any CommandRunning = SystemCommandRunner(),
         mountPointResolver: MountPointResolver = MountPointResolver(),
-        dependencyInspector: DependencyInspector = DependencyInspector(),
-        commandBuilder: NTFS3GCommandBuilder = NTFS3GCommandBuilder()
+        dependencyInspector: DependencyInspector? = nil,
+        commandBuilder: NTFS3GCommandBuilder = NTFS3GCommandBuilder(),
+        healthInterpreter: VolumeHealthInterpreter = VolumeHealthInterpreter()
     ) {
         self.commandRunner = commandRunner
         self.mountPointResolver = mountPointResolver
-        self.dependencyInspector = dependencyInspector
+        self.dependencyInspector = dependencyInspector ?? DependencyInspector(commandRunner: commandRunner)
         self.commandBuilder = commandBuilder
+        self.healthInterpreter = healthInterpreter
     }
 
-    func inspectDependencies(ignoreSystemDrivers: Bool = false) -> DependencyStatus {
-        dependencyInspector.inspect(ignoreSystemDrivers: ignoreSystemDrivers)
+    func inspectDependencies(ignoreSystemDrivers: Bool = false) async -> DependencyStatus {
+        await dependencyInspector.inspect(ignoreSystemDrivers: ignoreSystemDrivers)
+    }
+
+    func checkHealth(
+        _ volume: NTFSVolume,
+        dependencies: DependencyStatus
+    ) async -> VolumeHealthReport {
+        await Task.detached(priority: .userInitiated) {
+            checkHealthSynchronously(volume, dependencies: dependencies)
+        }.value
     }
 
     func mountReadOnly(_ volume: NTFSVolume) async throws {
@@ -55,15 +67,20 @@ struct MountService: MountServicing {
         }
     }
 
-    func mountReadWrite(_ volume: NTFSVolume, dependencies: DependencyStatus) async throws {
+    func mountReadWrite(
+        _ volume: NTFSVolume,
+        dependencies: DependencyStatus,
+        profile: NTFS3GMountProfile
+    ) async throws {
         try await runInBackground {
-            try mountReadWriteSynchronously(volume, dependencies: dependencies)
+            try mountReadWriteSynchronously(volume, dependencies: dependencies, profile: profile)
         }
     }
 
     private func mountReadWriteSynchronously(
         _ volume: NTFSVolume,
-        dependencies: DependencyStatus
+        dependencies: DependencyStatus,
+        profile: NTFS3GMountProfile
     ) throws {
         guard dependencies.canReadWrite else {
             throw AppShellError.commandFailed(installHint(dependencies: dependencies))
@@ -73,7 +90,7 @@ struct MountService: MountServicing {
         case .systemDriver:
             try mountUsingSystemNTFSDriver(volume)
         case .macFUSEFSKit, .macFUSELegacy:
-            try mountUsingNTFS3G(volume, dependencies: dependencies)
+            try mountUsingNTFS3G(volume, dependencies: dependencies, profile: profile)
         case .unavailable:
             throw AppShellError.commandFailed(installHint(dependencies: dependencies))
         }
@@ -119,18 +136,27 @@ struct MountService: MountServicing {
 
     // MARK: - ntfs-3g path
 
-    private func mountUsingNTFS3G(_ volume: NTFSVolume, dependencies: DependencyStatus) throws {
+    private func mountUsingNTFS3G(
+        _ volume: NTFSVolume,
+        dependencies: DependencyStatus,
+        profile: NTFS3GMountProfile
+    ) throws {
         let script = """
         do shell script \(commandBuilder.mountScript(
             for: volume,
             dependencies: dependencies,
-            mountPoint: mountPointResolver.suggestedMountPoint(for: volume)
+            mountPoint: mountPointResolver.suggestedMountPoint(for: volume),
+            profile: profile
         ).appleScriptLiteral) with administrator privileges
         """
 
         let result = try commandRunner.run("/usr/bin/osascript", ["-e", script], timeout: 120)
         guard result.succeeded else {
             throw AppShellError.commandFailed(result.combinedOutput)
+        }
+
+        if isReadOnlyVolume(volume.deviceIdentifier) == true {
+            throw AppShellError.commandFailed("ntfs-3g 已挂载该卷，但系统仍报告为只读状态。")
         }
     }
 
@@ -196,6 +222,111 @@ struct MountService: MountServicing {
         }
 
         return nil
+    }
+
+    private func checkHealthSynchronously(
+        _ volume: NTFSVolume,
+        dependencies: DependencyStatus
+    ) -> VolumeHealthReport {
+        if volume.isMediaReadOnly {
+            return VolumeHealthReport(
+                volumeID: volume.id,
+                volumeName: volume.displayName,
+                state: .blocked,
+                title: "介质处于物理只读状态",
+                detail: "系统报告该存储介质不可写。请检查硬件写保护或设备状态。",
+                tool: "diskutil",
+                rawOutput: nil,
+                checkedAt: Date()
+            )
+        }
+
+        if dependencies.preferredBackend.kind == .systemDriver {
+            guard let checkPath = dependencies.systemDriverCheckPath else {
+                return warningReport(
+                    for: volume,
+                    tool: dependencies.providerLabel,
+                    detail: "当前商业驱动没有声明可安全调用的只读验证工具。请确认该卷已在 Windows 中正常关机。"
+                )
+            }
+            return runHealthCommand(
+                path: checkPath,
+                arguments: dependencies.systemDriverCheckArguments,
+                volume: volume,
+                tool: "\(dependencies.providerLabel) 只读验证"
+            )
+        }
+
+        guard let ntfsfixPath = dependencies.ntfsfixPath else {
+            return warningReport(
+                for: volume,
+                tool: "基础检查",
+                detail: "未检测到 ntfsfix，无法执行写入前深度检查。建议安装包含 ntfsfix 的 ntfs-3g，并先在 Windows 中运行 chkdsk。"
+            )
+        }
+
+        return runHealthCommand(
+            path: ntfsfixPath,
+            arguments: ["--no-action"],
+            volume: volume,
+            tool: "ntfsfix --no-action"
+        )
+    }
+
+    private func runHealthCommand(
+        path: String,
+        arguments: [String],
+        volume: NTFSVolume,
+        tool: String
+    ) -> VolumeHealthReport {
+        let argumentString = arguments.map(\.shellQuoted).joined(separator: " ")
+        let command = "\(path.shellQuoted) \(argumentString) \(volume.devicePath.shellQuoted)"
+        do {
+            let result = try commandRunner.run(
+                "/usr/bin/osascript",
+                ["-e", "do shell script \(command.appleScriptLiteral) with administrator privileges"],
+                timeout: 120
+            )
+            var report = healthInterpreter.report(
+                for: volume,
+                tool: tool,
+                result: result
+            )
+            if volume.isInternal, report.state == .safe {
+                report = warningReport(
+                    for: volume,
+                    tool: report.tool,
+                    detail: "检查未发现明确错误，但这是内置磁盘。为避免影响其他系统分区，自动挂载已禁用，请确认后手动继续。",
+                    rawOutput: report.rawOutput
+                )
+            }
+            return report
+        } catch {
+            return warningReport(
+                for: volume,
+                tool: tool,
+                detail: "健康检查未完成：\(error.localizedDescription)",
+                rawOutput: nil
+            )
+        }
+    }
+
+    private func warningReport(
+        for volume: NTFSVolume,
+        tool: String,
+        detail: String,
+        rawOutput: String? = nil
+    ) -> VolumeHealthReport {
+        VolumeHealthReport(
+            volumeID: volume.id,
+            volumeName: volume.displayName,
+            state: .warning,
+            title: "需要手动确认",
+            detail: detail,
+            tool: tool,
+            rawOutput: rawOutput,
+            checkedAt: Date()
+        )
     }
 
     private func runInBackground(

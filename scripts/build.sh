@@ -36,6 +36,7 @@ swiftc \
   -framework SwiftUI \
   -framework AppKit \
   -framework DiskArbitration \
+  -framework ServiceManagement \
   -o "$EXECUTABLE"
 
 cp "$ROOT_DIR/Sources/MacNTFSAssistant/Info.plist" "$APP_DIR/Contents/Info.plist"
